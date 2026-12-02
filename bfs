@@ -1,0 +1,52 @@
+Breadth first search
+Let fringe be a list containing the initial state
+Loop
+if fringe is empty return failure
+Node ← remove-first (fringe)
+if Node is a goal
+then return the path from initial state to Node
+else generate all successors of Node, and
+(merge the newly generated nodes into fringe)
+add generated nodes to the back of fringe
+End Loop
+
+from collections import deque
+
+def breadth_first_search(graph, initial_state, goal_state):
+    # Let fringe be a list containing the initial state (stored as paths)
+    fringe = deque([[initial_state]])
+    visited = set()
+
+    # Loop
+    while fringe:
+        # Node <- remove-first(fringe)
+        path = fringe.popleft()
+        node = path[-1]
+
+        # if Node is a goal then return the path from initial state to Node
+        if node == goal_state:
+            return path
+
+        # else generate all successors of Node and add to the back of fringe
+        if node not in visited:
+            visited.add(node)
+            for successor in graph.get(node, []):
+                new_path = list(path)
+                new_path.append(successor)
+                fringe.append(new_path)  # Add generated nodes to the back
+
+    # if fringe is empty return failure
+    return None
+
+# --- Example Usage ---
+sample_graph = {
+    'A': ['B', 'C'],
+    'B': ['D', 'E'],
+    'C': ['F'],
+    'D': [],
+    'E': ['F'],
+    'F': []
+}
+
+result = breadth_first_search(sample_graph, 'A', 'F')
+print("Path found:", result)  # Output: Path found: ['A', 'C', 'F']
