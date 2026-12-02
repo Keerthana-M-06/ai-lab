@@ -1,0 +1,71 @@
+function UNIFORM-COST-SEARCH(problem) returns a solution, or failure
+    node ← a node with STATE = problem.INITIAL-STATE, PATH-COST = 0
+    frontier ← a priority queue ordered by PATH-COST, with node as the only element
+    explored ← an empty set
+    loop do
+        if EMPTY?(frontier) then return failure
+        node ← POP(frontier) /* chooses the lowest-cost node in frontier */
+        if problem.GOAL-TEST(node.STATE) then return SOLUTION(node)
+        add node.STATE to explored
+        for each action in problem.ACTIONS(node.STATE) do
+            child ← CHILD-NODE(problem, node, action)
+            if child.STATE is not in explored or frontier then
+                frontier ← INSERT(child, frontier)
+            else if child.STATE is in frontier with higher PATH-COST then
+                replace that frontier node with child
+
+
+import heapq
+
+def uniform_cost_search(graph, start, goal):
+    frontier = [(0, start, [start])]
+    frontier_costs = {start: 0}
+    explored = set()
+
+    while frontier:
+        path_cost, current_node, path = heapq.heappop(frontier)
+
+        if current_node in explored:
+            continue
+
+        if current_node == goal:
+            return path, path_cost
+
+        explored.add(current_node)
+
+        for neighbor, step_cost in graph.get(current_node, []):
+            new_cost = path_cost + step_cost
+
+            if neighbor not in explored:
+                if neighbor not in frontier_costs or new_cost < frontier_costs[neighbor]:
+                    frontier_costs[neighbor] = new_cost
+                    heapq.heappush(frontier, (new_cost, neighbor, path + [neighbor]))
+
+    return None, float('inf')
+
+
+if __name__ == "__main__":
+    graph = {}
+
+    num_edges = int(input("Enter the number of edges: "))
+    print("Enter each edge as: <source> <destination> <cost> (e.g., A B 4)")
+
+    for _ in range(num_edges):
+        u, v, cost = input().split()
+        cost = int(cost)
+        
+        # Add directed edge u -> v
+        graph.setdefault(u, []).append((v, cost))
+        # Ensure destination node exists in the graph dictionary
+        graph.setdefault(v, [])
+
+    start_node = input("Enter the start node: ").strip()
+    goal_node = input("Enter the goal node: ").strip()
+
+    path, total_cost = uniform_cost_search(graph, start_node, goal_node)
+
+    if path:
+        print(f"\nOptimal Path: {' -> '.join(path)}")
+        print(f"Total Cost: {total_cost}")
+    else:
+        print(f"\nNo path found from {start_node} to {goal_node}.")
