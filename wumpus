@@ -1,0 +1,325 @@
+from collections import deque
+
+# Directions in clockwise order: 0=RIGHT, 1=DOWN, 2=LEFT, 3=UP
+DIRS = [(1, 0), (0, -1), (-1, 0), (0, 1)]
+DIR_NAMES = ["RIGHT", "DOWN", "LEFT", "UP"]
+
+
+class WumpusWorldEnv:
+    def __init__(self, size, wumpus_pos, gold_pos, pits):
+        self.size = size
+        self.agent_pos = (1, 1)
+        self.agent_dir = 0  # RIGHT
+        self.wumpus_pos = wumpus_pos
+        self.wumpus_alive = True
+        self.gold_pos = gold_pos
+        self.has_gold = False
+        self.has_arrow = True
+        self.pits = set(pits)
+        self.bump = False
+        self.scream = False
+
+    def adjacent(self, pos):
+        x, y = pos
+        return [
+            (x + dx, y + dy)
+            for dx, dy in DIRS
+            if 1 <= x + dx <= self.size and 1 <= y + dy <= self.size
+        ]
+
+    def get_percept(self):
+        adj = self.adjacent(self.agent_pos)
+        stench = self.wumpus_alive and (self.wumpus_pos in adj or self.wumpus_pos == self.agent_pos)
+        breeze = any(p in adj for p in self.pits)
+        glitter = (not self.has_gold) and (self.agent_pos == self.gold_pos)
+        percept = {
+            "stench": stench,
+            "breeze": breeze,
+            "glitter": glitter,
+            "bump": self.bump,
+            "scream": self.scream,
+        }
+        self.bump = False
+        self.scream = False
+        return percept
+
+    def step(self, action):
+        if action == "TURN_LEFT":
+            self.agent_dir = (self.agent_dir - 1) % 4
+        elif action == "TURN_RIGHT":
+            self.agent_dir = (self.agent_dir + 1) % 4
+        elif action == "FORWARD":
+            dx, dy = DIRS[self.agent_dir]
+            nx, ny = self.agent_pos[0] + dx, self.agent_pos[1] + dy
+            if 1 <= nx <= self.size and 1 <= ny <= self.size:
+                self.agent_pos = (nx, ny)
+            else:
+                self.bump = True
+        elif action == "GRAB":
+            if self.agent_pos == self.gold_pos:
+                self.has_gold = True
+        elif action == "SHOOT" and self.has_arrow:
+            self.has_arrow = False
+            dx, dy = DIRS[self.agent_dir]
+            cx, cy = self.agent_pos
+            while 1 <= cx <= self.size and 1 <= cy <= self.size:
+                if (cx, cy) == self.wumpus_pos and self.wumpus_alive:
+                    self.wumpus_alive = False
+                    self.scream = True
+                    break
+                cx += dx
+                cy += dy
+        elif action == "CLIMB":
+            if self.agent_pos == (1, 1):
+                return "DONE"
+
+        if self.agent_pos in self.pits or (self.agent_pos == self.wumpus_pos and self.wumpus_alive):
+            return "DEAD"
+        return "ALIVE"
+
+    def render_grid(self):
+        print("\nCurrent Grid (A=Agent, W=Wumpus, G=Gold, P=Pit):")
+        for y in range(self.size, 0, -1):
+            row = []
+            for x in range(1, self.size + 1):
+                cell = ""
+                if (x, y) == self.agent_pos:
+                    cell += "A"
+                if (x, y) == self.wumpus_pos and self.wumpus_alive:
+                    cell += "W"
+                if (x, y) == self.gold_pos and not self.has_gold:
+                    cell += "G"
+                if (x, y) in self.pits:
+                    cell += "P"
+                row.append(f"[{cell:^3}]")
+            print(f"y={y} " + " ".join(row))
+        print("     " + " ".join(f" x={x} " for x in range(1, self.size + 1)))
+
+
+class WumpusAgent:
+    def __init__(self, size):
+        self.size = size
+        self.pos = (1, 1)
+        self.dir = 0
+        self.visited = set()
+        self.safe = {(1, 1)}
+        self.no_pit = {(1, 1)}
+        self.no_wumpus = {(1, 1)}
+        self.pit_suspects = {}
+        self.wumpus_suspects = {}
+        self.wumpus_alive = True
+        self.has_gold = False
+        self.has_arrow = True
+        self.plan = deque()
+
+    def adjacent(self, pos):
+        x, y = pos
+        return [
+            (x + dx, y + dy)
+            for dx, dy in DIRS
+            if 1 <= x + dx <= self.size and 1 <= y + dy <= self.size
+        ]
+
+    def update_kb(self, percept):
+        self.visited.add(self.pos)
+        self.safe.add(self.pos)
+        self.no_pit.add(self.pos)
+        self.no_wumpus.add(self.pos)
+
+        if percept["scream"]:
+            self.wumpus_alive = False
+            self.wumpus_suspects.clear()
+            for x in range(1, self.size + 1):
+                for y in range(1, self.size + 1):
+                    self.no_wumpus.add((x, y))
+
+        adj = self.adjacent(self.pos)
+
+        if not percept["breeze"]:
+            for cell in adj:
+                self.no_pit.add(cell)
+                self.pit_suspects.pop(cell, None)
+        else:
+            for cell in adj:
+                if cell not in self.no_pit:
+                    self.pit_suspects[cell] = self.pit_suspects.get(cell, 0) + 1
+
+        if not percept["stench"] or not self.wumpus_alive:
+            for cell in adj:
+                self.no_wumpus.add(cell)
+                self.wumpus_suspects.pop(cell, None)
+        else:
+            for cell in adj:
+                if cell not in self.no_wumpus:
+                    self.wumpus_suspects[cell] = self.wumpus_suspects.get(cell, 0) + 1
+
+        for cell in self.no_pit & self.no_wumpus:
+            self.safe.add(cell)
+
+    def path_to(self, target):
+        allowed = self.safe | {target}
+        queue = deque([(self.pos, self.dir, [])])
+        seen = {(self.pos, self.dir)}
+
+        while queue:
+            curr_pos, curr_dir, actions = queue.popleft()
+            if curr_pos == target:
+                return actions
+
+            for turn_action, delta in [("TURN_LEFT", -1), ("TURN_RIGHT", 1)]:
+                nd = (curr_dir + delta) % 4
+                if (curr_pos, nd) not in seen:
+                    seen.add((curr_pos, nd))
+                    queue.append((curr_pos, nd, actions + [turn_action]))
+
+            dx, dy = DIRS[curr_dir]
+            np = (curr_pos[0] + dx, curr_pos[1] + dy)
+            if np in allowed and (np, curr_dir) not in seen:
+                seen.add((np, curr_dir))
+                queue.append((np, curr_dir, actions + ["FORWARD"]))
+
+        return []
+
+    def aim_and_shoot_plan(self, wumpus_cell):
+        wx, wy = wumpus_cell
+        best_plan = None
+        for sx, sy in self.visited:
+            if sx == wx or sy == wy:
+                desired_dir = 0 if wx > sx else 2 if wx < sx else 3 if wy > sy else 1
+                move_actions = self.path_to((sx, sy))
+                d = self.dir
+                for a in move_actions:
+                    d = (d - 1) % 4 if a == "TURN_LEFT" else (d + 1) % 4 if a == "TURN_RIGHT" else d
+                turns = []
+                while d != desired_dir:
+                    d = (d + 1) % 4
+                    turns.append("TURN_RIGHT")
+                candidate = move_actions + turns + ["SHOOT"]
+                if best_plan is None or len(candidate) < len(best_plan):
+                    best_plan = candidate
+        return best_plan or []
+
+    def choose_action(self, percept):
+        self.update_kb(percept)
+
+        if percept["glitter"] and not self.has_gold:
+            self.has_gold = True
+            self.plan = deque(["GRAB"] + self.path_to((1, 1)) + ["CLIMB"])
+
+        if not self.plan:
+            unvisited_safe = [c for c in self.safe if c not in self.visited]
+            if self.has_gold:
+                self.plan = deque(self.path_to((1, 1)) + ["CLIMB"])
+            elif unvisited_safe:
+                target = min(unvisited_safe, key=lambda c: abs(c[0] - self.pos[0]) + abs(c[1] - self.pos[1]))
+                self.plan = deque(self.path_to(target))
+            elif self.has_arrow and self.wumpus_suspects:
+                likely_wumpus = max(self.wumpus_suspects, key=self.wumpus_suspects.get)
+                shoot_plan = self.aim_and_shoot_plan(likely_wumpus)
+                if shoot_plan:
+                    self.has_arrow = False
+                    self.plan = deque(shoot_plan)
+            if not self.plan:
+                frontier = {adj for v in self.visited for adj in self.adjacent(v) if adj not in self.visited}
+                if frontier:
+                    target = min(
+                        frontier,
+                        key=lambda c: self.pit_suspects.get(c, 0) + self.wumpus_suspects.get(c, 0),
+                    )
+                    self.plan = deque(self.path_to(target))
+                else:
+                    self.plan = deque(self.path_to((1, 1)) + ["CLIMB"])
+
+        action = self.plan.popleft()
+        if action == "TURN_LEFT":
+            self.dir = (self.dir - 1) % 4
+        elif action == "TURN_RIGHT":
+            self.dir = (self.dir + 1) % 4
+        elif action == "FORWARD":
+            dx, dy = DIRS[self.dir]
+            nx, ny = self.pos[0] + dx, self.pos[1] + dy
+            if 1 <= nx <= self.size and 1 <= ny <= self.size:
+                self.pos = (nx, ny)
+        return action
+
+
+def parse_coord(prompt, size, forbid_start=True):
+    while True:
+        raw = input(prompt).strip()
+        try:
+            x, y = map(int, raw.replace(",", " ").split())
+            if not (1 <= x <= size and 1 <= y <= size):
+                print(f"Coordinates must be between 1 and {size}.")
+                continue
+            if forbid_start and (x, y) == (1, 1):
+                print("Cannot place hazard at starting cell (1, 1).")
+                continue
+            return (x, y)
+        except ValueError:
+            print("Invalid format. Enter two numbers like: 2 3")
+
+
+def main():
+    print("=== Wumpus World Setup ===")
+    size = int(input("Enter grid size (e.g., 4 for 4x4): ").strip() or 4)
+    wumpus_pos = parse_coord("Enter Wumpus coordinates (x y): ", size, forbid_start=True)
+    gold_pos = parse_coord("Enter Gold coordinates (x y): ", size, forbid_start=False)
+
+    num_pits = int(input("Enter number of pits: ").strip() or 0)
+    pits = []
+    for i in range(num_pits):
+
+
+
+
+
+FUNCTION WUMPUS_AGENT_PROGRAM(percept) RETURNS action
+    // percept = (stench, breeze, glitter, bump, scream)
+    PERSISTENT:
+        KB              // knowledge base of logical sentences
+        visited         // set of visited coordinates, initially {}
+        unvisitedSafe   // queue/set of known-safe unvisited cells
+        plan            // sequence of primitive actions
+        hasGold         // boolean, initially FALSE
+        hasArrow        // boolean, initially TRUE
+        pos, dir        // current position (1,1) and orientation (RIGHT)
+
+    TELL(KB, MAKE_PERCEPT_SENTENCE(percept, pos, time))
+    ADD pos TO visited
+
+    IF percept.scream == TRUE THEN
+        TELL(KB, WUMPUS_DEAD)
+
+    // 1. Immediate goal check
+    IF percept.glitter == TRUE AND NOT hasGold THEN
+        hasGold ← TRUE
+        plan ← [GRAB] + PLAN_PATH_TO(pos, dir, (1, 1), visited)
+
+    // 2. If no active plan, infer safety and pick a goal
+    IF plan IS EMPTY THEN
+        INFER_SAFE_AND_HAZARDS(KB, pos, visited, unvisitedSafe)
+
+        IF hasGold == TRUE THEN
+            plan ← PLAN_PATH_TO(pos, dir, (1, 1), visited)
+        ELSE IF unvisitedSafe IS NOT EMPTY THEN
+            target ← POP_CLOSEST_SAFE(unvisitedSafe, pos)
+            plan ← PLAN_PATH_TO(pos, dir, target, visited)
+        ELSE IF hasArrow == TRUE AND EXISTS_SUSPECTED_WUMPUS(KB) THEN
+            targetCell ← GET_SUSPECTED_WUMPUS(KB)
+            plan ← PLAN_AIM_AND_SHOOT(pos, dir, targetCell)
+            hasArrow ← FALSE
+        ELSE
+            // Risky fallback: move to least-likely pit/Wumpus unvisited cell
+            target ← POP_LEAST_RISKY_CELL(KB, pos, visited)
+            plan ← PLAN_PATH_TO(pos, dir, target, visited)
+
+    // 3. Execute next step and update internal state
+    action ← POP_FRONT(plan)
+    TELL(KB, MAKE_ACTION_SENTENCE(action, time))
+    (pos, dir) ← SIMULATE_MOVE(pos, dir, action, percept.bump)
+
+    IF action == CLIMB AND pos == (1, 1) THEN
+        RETURN CLIMB
+
+    RETURN action
+
