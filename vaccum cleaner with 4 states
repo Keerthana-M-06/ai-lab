@@ -1,0 +1,42 @@
+# Simple Reflex Vacuum Cleaner Agent
+
+# Initial states of four locations
+A = input("Enter status of A (Dirty/Clean): ")
+B = input("Enter status of B (Dirty/Clean): ")
+C = input("Enter status of C (Dirty/Clean): ")
+D = input("Enter status of D (Dirty/Clean): ")
+
+# Store locations in a dictionary
+rooms = {
+    'A': A,
+    'B': B,
+    'C': C,
+    'D': D
+}
+
+# Starting location
+location = input("Enter starting location (A/B/C/D): ").upper()
+
+print("\nVacuum Cleaner Working:\n")
+
+# Visit all four locations in order
+for room in ['A', 'B', 'C', 'D']:
+
+    location = room
+
+    print("Current Location:", location)
+
+    if rooms[location].lower() == "dirty":
+        print("Action: SUCK")
+        rooms[location] = "Clean"
+
+    else:
+        print("Action: No action needed")
+
+    print("Status:", rooms[location])
+    print()
+
+print("Final Status:")
+print(rooms)
+
+print("\nAll locations are CLEAN!")
