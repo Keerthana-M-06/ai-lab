@@ -1,0 +1,247 @@
+import re
+import copy
+
+# ==========================================
+# 1. PARSER & UNIFICATION ENGINE
+# ==========================================
+
+def is_variable(x):
+    """Variables are all lowercase (e.g., x, y, z)."""
+    return isinstance(x, str) and x.islower()
+
+def occurs_check(var, term, subst):
+    if var == term:
+        return True
+    if is_variable(term) and term in subst:
+        return occurs_check(var, subst[term], subst)
+    if isinstance(term, (list, tuple)):
+        return any(occurs_check(var, arg, subst) for arg in term)
+    return False
+
+def unify(x, y, subst=None):
+    if subst is None:
+        return None
+    if x == y:
+        return subst
+    if is_variable(x):
+        return unify_variable(x, y, subst)
+    if is_variable(y):
+        return unify_variable(y, x, subst)
+    if isinstance(x, (list, tuple)) and isinstance(y, (list, tuple)):
+        if len(x) != len(y):
+            return None
+        for arg_x, arg_y in zip(x, y):
+            subst = unify(arg_x, arg_y, subst)
+            if subst is None:
+                return None
+        return subst
+    return None
+
+def unify_variable(var, x, subst):
+    if var in subst:
+        return unify(subst[var], x, subst)
+    if is_variable(x) and x in subst:
+        return unify(var, subst[x], subst)
+    if occurs_check(var, x, subst):
+        return None
+    new_subst = subst.copy()
+    new_subst[var] = x
+    return new_subst
+
+def subst_expr(theta, expr):
+    """Applies substitution theta to expr (SUBST)."""
+    if is_variable(expr):
+        return subst_expr(theta, theta[expr]) if expr in theta else expr
+    elif isinstance(expr, tuple):
+        return tuple(subst_expr(theta, arg) for arg in expr)
+    return expr
+
+def parse_atom(atom_str):
+    """Parses 'Likes(John, Peanuts)' into ('Likes', 'John', 'Peanuts')."""
+    tokens = re.findall(r'[A-Za-z0-9_]+|\(|\)|,', atom_str.strip())
+    if not tokens:
+        raise ValueError("Empty expression.")
+    name = tokens[0]
+    if len(tokens) > 1 and tokens[1] == '(':
+        args = [name]
+        i = 2
+        while i < len(tokens) and tokens[i] != ')':
+            if tokens[i] != ',':
+                args.append(tokens[i])
+            i += 1
+        if i >= len(tokens) or tokens[i] != ')':
+            raise ValueError(f"Missing closing ')' in: {atom_str}")
+        return tuple(args)
+    return (name,)
+
+def parse_rule(rule_str):
+    """
+    Supports both:
+      - 'if Eats(x, y) and NotKilled(x), then Food(y)'
+      - 'Eats(x, y) ^ NotKilled(x) -> Food(y)'
+    """
+    text = rule_str.strip()
+    if "->" in text:
+        prem_part, conc_part = text.split("->", 1)
+    elif "if " in text.lower() and ", then " in text.lower():
+        parts = re.split(r',\s*then\s+', text, maxsplit=1, flags=re.IGNORECASE)
+        prem_part = re.sub(r'^if\s+', '', parts[0], flags=re.IGNORECASE)
+        conc_part = parts[1]
+    else:
+        raise ValueError("Use 'if P(x) and Q(x), then R(x)' OR 'P(x) ^ Q(x) -> R(x)'")
+
+    prem_items = re.split(r'\s+and\s+|\s*\^\s*', prem_part.strip(), flags=re.IGNORECASE)
+    premises = [parse_atom(p) for p in prem_items if p.strip()]
+    conclusion = parse_atom(conc_part)
+    if not premises:
+        raise ValueError("Rule must have at least one premise.")
+    return premises, conclusion
+
+def format_atom(atom):
+    if len(atom) == 1:
+        return atom[0]
+    return f"{atom[0]}({', '.join(atom[1:])})"
+
+def print_kb(facts, rules):
+    print("\n--- CURRENT KNOWLEDGE BASE ---")
+    print("Facts:")
+    for f in facts:
+        print(f"  {format_atom(f)}")
+    print("Rules:")
+    for premises, conclusion in rules:
+        prem_str = " and ".join(format_atom(p) for p in premises)
+        print(f"  if {prem_str}, then {format_atom(conclusion)}")
+    print("------------------------------")
+
+
+# ==========================================
+# 2. FOL BACKWARD CHAINING (FOL-BC)
+# ==========================================
+
+_var_counter = 0
+
+def standardize_variables(premises, conclusion):
+    """Renames variables in a rule so recursive calls don't clash."""
+    global _var_counter
+    _var_counter += 1
+    suffix = f"_{_var_counter}"
+    var_map = {}
+
+    def rename(term):
+        if is_variable(term):
+            if term not in var_map:
+                var_map[term] = f"{term}{suffix}"
+            return var_map[term]
+        elif isinstance(term, tuple):
+            return tuple(rename(arg) for arg in term)
+        return term
+
+    return [rename(p) for p in premises], rename(conclusion)
+
+def fol_bc_ask(facts, rules, query):
+    """Entry point: FOL-BC-ASK(KB, query)."""
+    return fol_bc_or(facts, rules, query, {}, depth=0)
+
+def fol_bc_or(facts, rules, goal, theta, depth=0):
+    """Generator: FOL-BC-OR(KB, goal, θ)."""
+    indent = "  " * depth
+    current_goal = subst_expr(theta, goal)
+    print(f"{indent}Sub-goal: {format_atom(current_goal)}")
+
+    # 1. Try unifying goal directly with known facts (rules with empty lhs)
+    for fact in facts:
+        new_theta = unify(fact, goal, copy.deepcopy(theta))
+        if new_theta is not None:
+            print(f"{indent} -> Matched Fact: {format_atom(fact)}  [Bindings: {new_theta}]")
+            yield new_theta
+
+    # 2. Try unifying goal with the conclusion (rhs) of rules in KB
+    for premises, conclusion in rules:
+        if conclusion[0] == goal[0] and len(conclusion) == len(goal):
+            std_prem, std_conc = standardize_variables(premises, conclusion)
+            new_theta = unify(std_conc, goal, copy.deepcopy(theta))
+            if new_theta is not None:
+                prem_str = " ^ ".join(format_atom(p) for p in std_prem)
+                print(f"{indent} -> Using Rule: {prem_str} -> {format_atom(std_conc)}")
+                yield from fol_bc_and(facts, rules, std_prem, new_theta, depth + 1)
+
+def fol_bc_and(facts, rules, goals, theta, depth):
+    """Generator: FOL-BC-AND(KB, goals, θ)."""
+    if theta is None:
+        return
+    if len(goals) == 0:
+        yield theta
+        return
+    first, rest = goals[0], goals[1:]
+    for theta_prime in fol_bc_or(facts, rules, subst_expr(theta, first), theta, depth):
+        yield from fol_bc_and(facts, rules, rest, theta_prime, depth)
+
+def backward_chaining(facts, rules, query):
+    print("\n=== BACKWARD CHAINING DERIVATION TRACE ===")
+    answers = list(fol_bc_ask(facts, rules, query))
+    if answers:
+        print(f"\n[SUCCESS] Goal '{format_atom(query)}' successfully proved!")
+        print(f"Final Substitution(s): {answers}")
+    else:
+        print(f"\n[FAILED] Could not prove '{format_atom(query)}'.")
+
+
+# ==========================================
+# 3. USER INPUT INTERFACE
+# ==========================================
+
+if __name__ == "__main__":
+    facts = []
+    rules = []
+
+    print("=== FOL Backward Chaining Engine ===")
+    print("Note: lowercase = variable (x, y) | Capitalized = constant/predicate (John, Food)")
+
+    while True:
+        print("\n[1] Add Facts")
+        print("[2] Add Rules")
+        print("[3] View Knowledge Base")
+        print("[4] Prove Query (Backward Chaining)")
+        print("[5] Exit")
+        choice = input("\nSelect option: ").strip()
+
+        if choice == '5':
+            break
+
+        elif choice == '1':
+            print("\nEnter facts one by one (Type 'done' when finished):")
+            while True:
+                fact_input = input(f"Fact {len(facts) + 1}: ").strip()
+                if fact_input.lower() == 'done':
+                    break
+                try:
+                    facts.append(parse_atom(fact_input))
+                except ValueError as e:
+                    print(f"Error: {e}")
+            print_kb(facts, rules)
+
+        elif choice == '2':
+            print("\nEnter rules one by one (Type 'done' when finished):")
+            while True:
+                rule_input = input(f"Rule {len(rules) + 1}: ").strip()
+                if rule_input.lower() == 'done':
+                    break
+                try:
+                    rules.append(parse_rule(rule_input))
+                except ValueError as e:
+                    print(f"Error: {e}")
+            print_kb(facts, rules)
+
+        elif choice == '3':
+            print_kb(facts, rules)
+
+        elif choice == '4':
+            query_input = input("\nEnter query to prove: ").strip()
+            try:
+                query = parse_atom(query_input)
+                backward_chaining(facts, rules, query)
+            except ValueError as e:
+                print(f"Error: {e}")
+
+        else:
+            print("Invalid choice.")4
