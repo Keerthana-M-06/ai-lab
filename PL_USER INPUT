@@ -1,0 +1,63 @@
+import itertools
+import re
+
+# Get input
+kb = input("Enter Knowledge Base (use AND, OR, NOT, IMPLIES): ")
+query = input("Enter Query: ")
+
+# Find propositional symbols
+symbols = sorted(set(re.findall(r'\b[A-Z]\b', kb + " " + query)))
+
+# Function to evaluate expression
+def evaluate(expr, values):
+    expr = expr.replace("IMPLIES", "<=")
+
+    for s in symbols:
+        expr = re.sub(r'\b' + s + r'\b',
+                      str(values[s]), expr)
+
+    expr = expr.replace("AND", "and")
+    expr = expr.replace("OR", "or")
+    expr = expr.replace("NOT", "not")
+
+    while "<=" in expr:
+        expr = re.sub(
+            r'(\w+|\([^()]*\))\s*<=\s*(\w+|\([^()]*\))',
+            r'(not (\1) or (\2))', expr
+        )
+
+    return eval(expr)
+
+# Print Truth Table
+print("\nTRUTH TABLE")
+print("-" * 65)
+
+for s in symbols:
+    print(s, end="\t")
+
+print("KB\tQuery")
+print("-" * 65)
+
+entailed = True
+
+for combination in itertools.product([True, False], repeat=len(symbols)):
+    values = dict(zip(symbols, combination))
+
+    kb_result = evaluate(kb, values)
+    query_result = evaluate(query, values)
+
+    for s in symbols:
+        print("T" if values[s] else "F", end="\t")
+
+    print("T" if kb_result else "F", end="\t")
+    print("T" if query_result else "F")
+
+    if kb_result and not query_result:
+        entailed = False
+
+print("-" * 65)
+
+if entailed:
+    print("KB ENTAILS QUERY")
+else:
+    print("KB DOES NOT ENTAIL QUERY")
