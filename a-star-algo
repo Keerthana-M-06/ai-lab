@@ -1,0 +1,10 @@
+function A* Search(problem) returns a solution, or failure
+    node ← a node n with n.state=problem.initialState, n.g = 0
+    frontier ← a priority queue ordered by ascending g + h, only element n
+    loop do
+        if empty?(frontier) then return failure
+        n ← pop(frontier)
+        if problem.goalTest(n.state) then return solution(n)
+        for each action a in problem.actions(n.state) do
+            n' ← childNode(problem,n,a)
+            insert(n', g(n') + h(n'), frontier)
