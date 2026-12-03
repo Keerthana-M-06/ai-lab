@@ -1,0 +1,114 @@
+
+import heapq
+
+def heuristic(state, goal):
+    count = 0
+    for i in range(9):
+        if state[i] != 0 and state[i] != goal[i]:
+            count += 1
+    return count
+
+
+def a_star(start, goal):
+
+    pq = []
+    heapq.heappush(pq, (heuristic(start, goal), 0, start))
+
+    visited = set()
+    parent = {start: None}
+    g_cost = {start: 0}
+
+    while pq:
+
+        f, g, state = heapq.heappop(pq)
+
+        if state in visited:
+            continue
+
+        visited.add(state)
+
+        if state == goal:
+            path = []
+            current = state
+
+            while current is not None:
+                path.append(current)
+                current = parent[current]
+
+            path.reverse()
+
+            print("\nSolution Path:")
+
+            for step, s in enumerate(path):
+                h = heuristic(s, goal)
+                g = step
+                f = g + h
+
+                print("\nStep:", step)
+                for i in range(0, 9, 3):
+                    print(s[i:i+3])
+
+                print("h(n) =", h)
+                print("g(n) =", g)
+                print("f(n) =", f)
+
+            return
+
+        pos = state.index(0)
+        row = pos // 3
+        col = pos % 3
+
+        moves = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+
+        for dr, dc in moves:
+
+            new_row = row + dr
+            new_col = col + dc
+
+            if 0 <= new_row < 3 and 0 <= new_col < 3:
+
+                new_pos = new_row * 3 + new_col
+
+                new_state = list(state)
+                new_state[pos], new_state[new_pos] = new_state[new_pos], new_state[pos]
+                new_state = tuple(new_state)
+
+                new_g = g + 1
+
+                if new_state not in visited and new_g < g_cost.get(new_state, float('inf')):
+
+                    g_cost[new_state] = new_g
+                    parent[new_state] = state
+
+                    h = heuristic(new_state, goal)
+                    f = new_g + h
+
+                    heapq.heappush(pq, (f, new_g, new_state))
+
+    print("No solution found")
+
+
+# Get Initial State
+print("Enter Initial State:")
+start = []
+
+for i in range(3):
+    row = list(map(int, input().split()))
+    start.extend(row)
+
+start = tuple(start)
+
+
+# Get Goal State
+print("Enter Goal State:")
+goal = []
+
+for i in range(3):
+    row = list(map(int, input().split()))
+    goal.extend(row)
+
+goal = tuple(goal)
+
+
+# Apply A* Search
+a_star(start, goal)
