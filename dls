@@ -1,0 +1,90 @@
+function DEPTH-LIMITED-SEARCH(problem, limit) returns a solution, or failure/cutoff
+    return RECURSIVE-DLS(MAKE-NODE(problem.INITIAL-STATE), problem, limit)
+
+function RECURSIVE-DLS(node, problem, limit) returns a solution, or failure/cutoff
+    if problem.GOAL-TEST(node.STATE) then return SOLUTION(node)
+    else if limit = 0 then return cutoff
+    else
+        cutoff_occurred? ← false
+        for each action in problem.ACTIONS(node.STATE) do
+            child ← CHILD-NODE(problem, node, action)
+            result ← RECURSIVE-DLS(child, problem, limit − 1)
+            if result = cutoff then cutoff_occurred? ← true
+            else if result ≠ failure then return result
+        if cutoff_occurred? then return cutoff else return failure
+
+
+class Node:
+    def __init__(self, state, parent=None, action=None):
+        self.state = state
+        self.parent = parent
+        self.action = action
+
+
+class Problem:
+    def __init__(self, initial_state, goal_state, graph):
+        self.initial_state = initial_state
+        self.goal_state = goal_state
+        self.graph = graph
+
+    def goal_test(self, state):
+        return state == self.goal_state
+
+    def actions(self, state):
+        return self.graph.get(state, [])
+
+
+def child_node(problem, parent, action):
+    return Node(state=action, parent=parent, action=action)
+
+
+def solution(node):
+    path = []
+    while node:
+        path.append(node.state)
+        node = node.parent
+    return list(reversed(path))
+
+
+def depth_limited_search(problem, limit):
+    return recursive_dls(Node(problem.initial_state), problem, limit)
+
+
+def recursive_dls(node, problem, limit):
+    if problem.goal_test(node.state):
+        return solution(node)
+    elif limit == 0:
+        return "cutoff"
+    else:
+        cutoff_occurred = False
+        for action in problem.actions(node.state):
+            child = child_node(problem, node, action)
+            result = recursive_dls(child, problem, limit - 1)
+            if result == "cutoff":
+                cutoff_occurred = True
+            elif result != "failure":
+                return result
+        return "cutoff" if cutoff_occurred else "failure"
+
+
+# --- User Input Section ---
+if __name__ == "__main__":
+    graph = {}
+    n = int(input("Enter number of nodes: "))
+
+    print("Enter each node and its neighbors separated by spaces (e.g., A B C):")
+    for _ in range(n):
+        entry = input().strip().split()
+        if entry:
+            node = entry[0]
+            neighbors = entry[1:]
+            graph[node] = neighbors
+
+    start_node = input("Enter initial state: ").strip()
+    goal_node = input("Enter goal state: ").strip()
+    depth_limit = int(input("Enter depth limit: "))
+
+    problem = Problem(initial_state=start_node, goal_state=goal_node, graph=graph)
+    result = depth_limited_search(problem, depth_limit)
+
+    print("Result:", result)
