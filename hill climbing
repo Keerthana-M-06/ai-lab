@@ -1,0 +1,84 @@
+
+import itertools
+
+def calculate_cost(board):
+    attacking = []
+
+    for i in range(4):
+        for j in range(i + 1, 4):
+
+            if abs(board[i] - board[j]) == abs(i - j):
+                attacking.append((i + 1, j + 1))
+
+    return len(attacking), attacking
+
+
+def display_board(board):
+    for row in range(4):
+        for col in range(4):
+            if board[col] == row:
+                print(" Q ", end="")
+            else:
+                print(" . ", end="")
+        print()
+
+
+def hill_climbing():
+
+    print("Enter initial permutation (0-3):")
+
+    board = list(map(int, input().split()))
+
+    iteration = 0
+
+    while True:
+
+        cost, attacking = calculate_cost(board)
+
+        print("\n========== ITERATION", iteration, "==========")
+        print("Current State:", board)
+        print("Board:")
+        display_board(board)
+        print("Attacking Queen Pairs:", attacking)
+        print("Cost:", cost)
+
+        if cost == 0:
+            print("GOAL STATE REACHED!")
+            break
+
+        best_board = board.copy()
+        best_cost = cost
+
+        print("\nGenerating Neighbouring States:")
+
+        for i in range(4):
+            for j in range(i + 1, 4):
+
+                new_board = board.copy()
+
+                # Swap two queen positions
+                new_board[i], new_board[j] = new_board[j], new_board[i]
+
+                new_cost, new_attacking = calculate_cost(new_board)
+
+                print("\nNew State:", new_board)
+                display_board(new_board)
+                print("Attacking Pairs:", new_attacking)
+                print("Cost:", new_cost)
+
+                if new_cost < best_cost:
+                    best_cost = new_cost
+                    best_board = new_board.copy()
+
+        if best_cost >= cost:
+            print("\nLocal Minimum Reached!")
+            break
+
+        print("\nBest Neighbour Selected:", best_board)
+        print("Best Cost:", best_cost)
+
+        board = best_board
+        iteration += 1
+
+
+hill_climbing()
