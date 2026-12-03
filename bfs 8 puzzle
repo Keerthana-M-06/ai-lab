@@ -1,0 +1,78 @@
+
+from collections import deque
+
+def bfs(start, goal):
+
+    queue = deque([(start, [])])
+    visited = set()
+
+    while queue:
+
+        state, path = queue.popleft()
+
+        if state == goal:
+            return path + [state]
+
+        if state not in visited:
+            visited.add(state)
+
+            pos = state.index(0)
+            row = pos // 3
+            col = pos % 3
+
+            moves = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+
+            for dr, dc in moves:
+                new_row = row + dr
+                new_col = col + dc
+
+                if 0 <= new_row < 3 and 0 <= new_col < 3:
+
+                    new_pos = new_row * 3 + new_col
+
+                    new_state = list(state)
+                    new_state[pos], new_state[new_pos] = new_state[new_pos], new_state[pos]
+
+                    new_state = tuple(new_state)
+
+                    if new_state not in visited:
+                        queue.append((new_state, path + [state]))
+
+    return None
+
+
+# Get initial puzzle
+print("Enter Initial State:")
+start = []
+
+for i in range(3):
+    row = list(map(int, input().split()))
+    start.extend(row)
+
+start = tuple(start)
+
+# Get goal puzzle
+print("Enter Goal State:")
+goal = []
+
+for i in range(3):
+    row = list(map(int, input().split()))
+    goal.extend(row)
+
+goal = tuple(goal)
+
+# Apply BFS
+result = bfs(start, goal)
+
+if result:
+    print("\nSolution Path:")
+
+    for state in result:
+        for i in range(0, 9, 3):
+            print(state[i:i+3])
+        print()
+
+    print("Number of moves:", len(result) - 1)
+
+else:
+    print("No solution found")
