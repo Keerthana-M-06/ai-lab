@@ -1,0 +1,72 @@
+import math
+
+def get_valid_input(prompt):
+    """Safely reads input so accidental blank Enters never crash the program."""
+    while True:
+        val = input(prompt).strip()
+        if not val:
+            print("  [!] Blank input ignored. Please enter a value.")
+            continue
+        if val.lstrip('-').isdigit():
+            return ('leaf', int(val))
+        parts = val.split()
+        if len(parts) == 2 and parts[0].lower() in ('c', 'n') and parts[1].isdigit():
+            count = int(parts[1])
+            if count > 0:
+                return ('branch', count)
+        print("  [!] Invalid input. Enter a number for a leaf (e.g., 5) OR 'c <count>' for children (e.g., c 2).")
+
+# Fast, crash-proof tree builder
+def create_tree(name="ROOT"):
+    kind, val = get_valid_input(f"{name} -> ")
+    if kind == 'leaf':
+        return val
+    children = []
+    for i in range(val):
+        child_name = f"{name}.{i + 1}"
+        children.append((child_name, create_tree(child_name)))
+    return children
+
+# MAX-VALUE function (Evaluates ALL children - no pruning)
+def max_value(node, depth=0):
+    indent = "  " * depth
+    if isinstance(node, int):
+        print(indent + "Terminal value =", node)
+        return node
+    v = -math.inf
+    print(indent + "MAX node")
+    for name, child in node:
+        print(indent + "Checking child:", name)
+        value = min_value(child, depth + 1)
+        v = max(v, value)
+        print(indent + "MAX value =", v)
+    return v
+
+# MIN-VALUE function (Evaluates ALL children - no pruning)
+def min_value(node, depth=0):
+    indent = "  " * depth
+    if isinstance(node, int):
+        print(indent + "Terminal value =", node)
+        return node
+    v = math.inf
+    print(indent + "MIN node")
+    for name, child in node:
+        print(indent + "Checking child:", name)
+        value = max_value(child, depth + 1)
+        v = min(v, value)
+        print(indent + "MIN value =", v)
+    return v
+
+# MINIMAX SEARCH
+def minimax_search(tree):
+    print("\n========== MINIMAX SEARCH ==========")
+    best_value = max_value(tree)
+    print("\n========== FINAL RESULT ==========")
+    print("Optimal utility value:", best_value)
+
+if __name__ == "__main__":
+    print("INSTRUCTIONS:")
+    print("  - If the node has children, type:  c 2   (for 2 children)")
+    print("  - If the node is a leaf, type:     5     (the utility value)\n")
+    game_tree = create_tree("ROOT")
+    minimax_search(game_tree)
